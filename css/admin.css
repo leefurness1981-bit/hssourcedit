@@ -230,3 +230,27 @@ ol.hist li:last-child { border-bottom: 0; }
   #expTable .ec-notes { grid-column: 1 / -1; }
   #expTable .ec-notes:empty { display: none; }
 }
+
+/* Vouchers */
+.vch-form { margin-bottom: 1.2rem; }
+.vch-form h3 { margin: 0 0 .8rem; font-size: 1rem; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .05em; }
+.pill-unused { background: #fff; color: #000; }
+.pill-used { background: #5a5a5a; color: #fff; }
+.pill-expired, .pill-cancelled { background: transparent; color: var(--muted); border: 1px solid #444; }
+.vc-act { white-space: nowrap; }
+.vc-act .btn { padding: .35rem .7rem; font-size: .72rem; margin-right: .3rem; }
+tr.vc-used, tr.vc-expired, tr.vc-cancelled { opacity: .7; }
+@media (max-width: 720px) {
+  #vchTable thead { display: none; }
+  #vchTable tr.vc { display: grid; grid-template-columns: 1fr auto; gap: .3rem .8rem; padding: .8rem; border: 1px solid var(--line); border-radius: 8px; margin-bottom: .6rem; }
+  #vchTable tr.vc td { display: block; padding: 0; border: 0; background: none; }
+  #vchTable .vc-code { grid-column: 1; grid-row: 1; font-size: 1.05rem; }
+  #vchTable .vc-val { grid-column: 2; grid-row: 1; text-align: right; font-weight: 700; }
+  #vchTable .vc-st { grid-column: 1; grid-row: 2; }
+  #vchTable .vc-exp { grid-column: 2; grid-row: 2; text-align: right; }
+  #vchTable .vc-exp::before { content: "Expires "; }
+  #vchTable .vc-note { grid-column: 1 / -1; }
+  #vchTable .vc-note:empty, #vchTable .vc-act:empty { display: none; }
+  #vchTable .vc-act { grid-column: 1 / -1; margin-top: .3rem; }
+}

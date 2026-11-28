@@ -3,7 +3,7 @@
   const { sizeEntries, isSplit, splitEntries, money, esc, imgTag, totalStock } = window.KERB;
   const $ = s => document.querySelector(s);
   const $$ = s => [...document.querySelectorAll(s)];
-  let products = [], orders = [], customers = [], campaigns = [], offers = [], messages = [], reviews = [], expenses = [];
+  let products = [], orders = [], customers = [], campaigns = [], offers = [], messages = [], reviews = [], expenses = [], vouchers = [];
   const msgsForOrder = id => messages.filter(m => m.order_id === id);
 
   let tt;
@@ -55,7 +55,8 @@
     try { messages = await Store.getAllMessages(); } catch (err) { messages = []; console.warn("Messages unavailable:", err.message); }
     try { reviews = await Store.getReviews({ admin: true }); } catch (err) { reviews = []; console.warn("Reviews unavailable:", err.message); }
     try { expenses = await Store.getExpenses(); } catch (err) { expenses = []; console.warn("Expenses unavailable:", err.message); }
-    renderReviews(); renderExpenses();
+    try { vouchers = await Store.getVouchers(); } catch (err) { vouchers = []; console.warn("Vouchers unavailable:", err.message); }
+    renderReviews(); renderExpenses(); renderVouchers();
     renderDashboard(); renderStock(); renderOrders(); renderCustomers(); renderEmail();
     loadOffers();
   }
@@ -66,7 +67,7 @@
 
   // ---------- tabs ----------
   // Tabs work with the phone's back gesture: any tab → back → Dashboard (never straight out to the shop)
-  const TABS = ["dashboard", "stock", "orders", "customers", "offers", "reviews", "expenses", "email", "activity", "settings"];
+  const TABS = ["dashboard", "stock", "orders", "customers", "offers", "vouchers", "reviews", "expenses", "email", "activity", "settings"];
   let curTab = "dashboard";
   function showTab(tab) {
     curTab = tab;
@@ -74,7 +75,7 @@
     $$("[data-panel]").forEach(p => (p.hidden = p.dataset.panel !== tab));
     window.scrollTo(0, 0);
     if (tab === "settings") loadTermsEditor();
-    if (["dashboard", "orders", "customers", "stock", "email", "reviews", "expenses"].includes(tab)) refreshSoon();
+    if (["dashboard", "orders", "customers", "stock", "email", "reviews", "expenses", "vouchers"].includes(tab)) refreshSoon();
     if (tab === "activity") loadActivity(true);
   }
   function goTab(tab) {
@@ -717,6 +718,73 @@
     } catch (err) { $("#histList").innerHTML = `<p class="small">Couldn't load history: ${esc(err.message)}</p>`; }
   }
   $("#ordersTable").addEventListener("click", e => { const b = e.target.closest("[data-hist]"); if (b) openHistory(b.dataset.hist); });
+
+  // ---------- vouchers (one-use money-off codes, made in Stripe by the vouchers function) ----------
+  const vStatus = v => v.used_at ? "used" : v.cancelled_at ? "cancelled" : new Date(v.expires_at) < new Date() ? "expired" : "unused";
+  const pounds = n => "£" + (Number(n) % 1 ? Number(n).toFixed(2) : Number(n));
+  function renderVouchers() {
+    const term = $("#vchSearch").value.trim().toLowerCase(), f = $("#vchFilter").value;
+    const list = vouchers.filter(v => {
+      const st = vStatus(v);
+      if (f === "unused" && st !== "unused") return false;
+      if (f === "used" && st !== "used") return false;
+      if (f === "expired" && !(st === "expired" || st === "cancelled")) return false;
+      return !term || [v.code, v.note, v.sent_to, v.order_id].join(" ").toLowerCase().includes(term);
+    });
+    const label = { unused: "Unused", used: "Used", expired: "Expired", cancelled: "Cancelled" };
+    $("#vchTable").innerHTML = `<thead><tr><th>Code</th><th>Value</th><th>Expires</th><th>Status</th><th>Note</th><th></th></tr></thead><tbody>` +
+      (list.length ? list.map(v => { const st = vStatus(v); return `<tr class="vc vc-${st}">
+        <td class="vc-code"><strong class="mono">${esc(v.code)}</strong></td>
+        <td class="vc-val">${pounds(v.amount)} off${Number(v.min_spend) > 0 ? `<div class="small">over ${pounds(v.min_spend)}</div>` : ""}</td>
+        <td class="vc-exp small">${fmtDate(v.expires_at)}</td>
+        <td class="vc-st"><span class="pill pill-${st}">${label[st]}</span>${st === "used" && v.order_id ? ` <button type="button" class="link small" data-goto="${esc(v.order_id)}">${esc(v.order_id)}</button>` : ""}
+          ${v.sent_to ? `<div class="small">Sent to ${esc(v.sent_to)}</div>` : ""}</td>
+        <td class="vc-note small">${esc(v.note || "")}</td>
+        <td class="vc-act">${st === "unused" ? `<button type="button" class="btn btn-ghost btn-sm" data-vcopy="${esc(v.code)}">Copy</button>
+          <button type="button" class="btn btn-ghost btn-sm" data-vmail="${esc(v.code)}">Email</button>
+          <button type="button" class="link small danger" data-vcancel="${esc(v.code)}">Cancel</button>` : ""}</td></tr>`; }).join("")
+      : `<tr><td colspan="6" class="small">${vouchers.length ? "No vouchers match." : "No vouchers yet — make some above."}</td></tr>`) + "</tbody>";
+  }
+  $("#vchSearch").oninput = renderVouchers;
+  $("#vchFilter").onchange = renderVouchers;
+  { const d = new Date(Date.now() + 30 * 86400000); $("#vchForm").elements.expires_on.value = d.toISOString().slice(0, 10); }
+  $("#vchForm").onsubmit = async e => {
+    e.preventDefault(); const f = e.target, btn = $("#vchMake");
+    const body = { action: "create", amount: f.elements.amount.value, count: f.elements.count.value, expires_on: f.elements.expires_on.value,
+      min_spend: f.elements.min_spend.value || 0, note: f.elements.note.value.trim() };
+    const n = Number(body.count);
+    if (!confirm(`Make ${n} voucher${n > 1 ? "s" : ""} for ${pounds(body.amount)} off, each usable once, expiring ${fmtDate(body.expires_on)}?`)) return;
+    btn.disabled = true; btn.textContent = "Making…";
+    try {
+      const res = await Store.voucherAction(body);
+      vouchers = await Store.getVouchers(); $("#vchFilter").value = ""; $("#vchSearch").value = ""; renderVouchers();
+      f.elements.note.value = "";
+      toast(`${n} voucher${n > 1 ? "s" : ""} made${res.demo ? " (demo — not in Stripe)" : ""}: ${(res.vouchers || []).map(v => v.code).join(", ")}`);
+    } catch (err) { toast(err.message); }
+    btn.disabled = false; btn.textContent = "Make vouchers";
+  };
+  let vchMailing = null;
+  $("#vchTable").addEventListener("click", async e => {
+    const g = e.target.closest("[data-goto]"); if (g) return goToOrder(g.dataset.goto);
+    const c = e.target.closest("[data-vcopy]");
+    if (c) { try { await navigator.clipboard.writeText(c.dataset.vcopy); toast(`Copied ${c.dataset.vcopy}`); } catch { prompt("Copy this code:", c.dataset.vcopy); } return; }
+    const m = e.target.closest("[data-vmail]");
+    if (m) { vchMailing = m.dataset.vmail; $("#vchEmailForm").reset(); $("#vchEmailCode").textContent = vchMailing; open("#vchEmail"); return; }
+    const x = e.target.closest("[data-vcancel]"); if (!x) return;
+    if (!confirm(`Cancel ${x.dataset.vcancel}? It will stop working straight away.`)) return;
+    try { const res = await Store.voucherAction({ action: "cancel", code: x.dataset.vcancel }); Object.assign(vouchers.find(v => v.code === x.dataset.vcancel), res.voucher || { cancelled_at: new Date().toISOString() }); renderVouchers(); toast("Voucher cancelled"); }
+    catch (err) { toast(err.message); }
+  });
+  $("#vchEmailForm").onsubmit = async e => {
+    e.preventDefault(); const f = e.target, btn = f.querySelector(".btn-accent");
+    btn.disabled = true;
+    try {
+      const res = await Store.voucherAction({ action: "email", code: vchMailing, email: f.elements.email.value.trim(), name: f.elements.name.value.trim(), message: f.elements.message.value.trim() });
+      Object.assign(vouchers.find(v => v.code === vchMailing), res.voucher || {});
+      close("#vchEmail"); renderVouchers(); toast(res.demo ? "Saved (demo — email not sent)" : `Voucher emailed to ${f.elements.email.value.trim()} ✓`);
+    } catch (err) { toast(err.message); }
+    btn.disabled = false;
+  };
 
   // ---------- reviews ----------
   const stars = n => "★★★★★".slice(0, n) + "☆☆☆☆☆".slice(0, 5 - n);

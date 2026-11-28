@@ -384,6 +384,28 @@
       return { demo: true, reviewRequested: true, order: o };
     },
 
+    // Vouchers — one-use money-off codes (Admin › Vouchers); real ones live in Stripe
+    async getVouchers() {
+      if (LIVE) return q(client().from("vouchers").select("*").order("created_at", { ascending: false }));
+      return ls.get("vouchers", []).slice().sort((a, b) => b.created_at.localeCompare(a.created_at));
+    },
+    async voucherAction(body) {
+      if (LIVE) return fn("vouchers", body);
+      const all = ls.get("vouchers", []);
+      if (body.action === "create") {
+        const A = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", amt = Number(body.amount);
+        const made = Array.from({ length: Number(body.count) || 1 }, () => ({
+          code: "HS" + (amt % 1 ? Math.floor(amt) : amt) + "-" + Array.from({ length: 6 }, () => A[Math.floor(Math.random() * A.length)]).join(""),
+          amount: amt, min_spend: Number(body.min_spend) || 0, expires_at: body.expires_on + "T23:59:59Z", note: body.note || "",
+          sent_to: "", sent_at: null, used_at: null, order_id: null, cancelled_at: null, created_at: now() }));
+        ls.set("vouchers", [...made, ...all]); return { demo: true, vouchers: made };
+      }
+      const v = all.find(x => x.code === body.code);
+      if (body.action === "cancel") v.cancelled_at = now();
+      if (body.action === "email") { v.sent_to = body.email; v.sent_at = now(); }
+      ls.set("vouchers", all); return { demo: true, voucher: v };
+    },
+
     // Expenses (things bought, for profit) — not part of shop stock
     async getExpenses() {
       if (LIVE) return q(client().from("expenses").select("*").order("bought_on", { ascending: false }).order("created_at", { ascending: false }));

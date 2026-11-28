@@ -79,6 +79,22 @@ Deno.serve(async (req) => {
       if (ofErr) console.error("Marking offer used failed", ofErr.message); else console.log("Offer used", offerToken);
     }
 
+    // Voucher used? (Admin › Vouchers) — mark it used against this order
+    if ((s.total_details?.amount_discount ?? 0) > 0) {
+      try {
+        const full = await stripe.checkout.sessions.retrieve(s.id, { expand: ["total_details.breakdown"] });
+        for (const d of full.total_details?.breakdown?.discounts ?? []) {
+          const promo = d.discount?.promotion_code;
+          const promoId = typeof promo === "string" ? promo : promo?.id;
+          if (!promoId) continue;
+          const { data: v } = await db.from("vouchers").update({ used_at: new Date().toISOString(), order_id: orderId })
+            .eq("stripe_promo_id", promoId).is("used_at", null).select("code,amount").maybeSingle();
+          if (v) await logEvent("orders", orderId, orderId, `Voucher ${v.code} used (−£${Number(v.amount).toFixed(2)})`);
+          else await logEvent("orders", orderId, orderId, `Discount code used (−£${(d.amount / 100).toFixed(2)})`);
+        }
+      } catch (e) { console.error("Voucher check failed", e); }
+    }
+
     // CRM upsert
     const { data: c } = await db.from("customers").select("*").eq("email", email).maybeSingle();
     if (c) {

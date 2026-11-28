@@ -276,6 +276,23 @@ function orderShippedEmail({ orderId, name, items, carrier, trackingNumber, shop
   return { subject: `Your order ${orderId} is on its way 📦`, html: layout({ body, shopUrl, logoUrl, preheader: "Tracking details inside." }) };
 }
 
+/** A money-off voucher emailed from Admin › Vouchers. */
+function voucherEmail({ name, code, amount, minSpend = 0, expiresAt, message = "", shopUrl, logoUrl }) {
+  const pounds = "£" + Number(amount).toFixed(Number(amount) % 1 ? 2 : 0);
+  const by = new Date(expiresAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  const rules = [`Works once`, `use it by ${by}`, ...(Number(minSpend) > 0 ? [`on orders over £${Number(minSpend).toFixed(Number(minSpend) % 1 ? 2 : 0)}`] : [])].join(" · ");
+  const body = `
+    ${heading(`${pounds} off, on us.`)}
+    ${p(`${first(name) ? `Hi ${esc(first(name))} — h` : "H"}ere's a voucher for <strong style="color:#fff">${pounds} off</strong> your next order at HS Sourced It.`)}
+    ${message ? p(esc(message).replace(/\n/g, "<br>")) : ""}
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:8px 0 6px"><tr>
+      <td align="center" style="border:2px dashed #ffffff;border-radius:4px;padding:18px;font-family:${C.font};font-size:26px;font-weight:900;letter-spacing:3px;color:#ffffff">${esc(code)}</td></tr></table>
+    ${p(`Enter the code at checkout (tap "Add promotion code"). ${esc(rules)}.`, `font-size:13px;color:${C.muted};text-align:center`)}
+    ${button(shopUrl, "Shop now")}
+    ${p("Any questions? Just reply to this email — it comes straight to us.")}`;
+  return { subject: `Your ${pounds} HS Sourced It voucher`, html: layout({ body, shopUrl, logoUrl, preheader: `${pounds} off your next order — code inside.` }) };
+}
+
 /** Sent when an order is marked delivered: a private link to review what they bought. */
 function reviewRequestEmail({ orderId, name, items, url, shopUrl, logoUrl }) {
   const names = [...new Set((items || []).map((i) => i.name))];
